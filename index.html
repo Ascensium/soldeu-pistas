@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pistas Soldeu">
+<meta name="robots" content="noindex">
+<title>Mapa de pistas Soldeu</title>
+<meta name="claude:search" content="Mapa interactivo de pistas de esquí de Soldeu, El Tarter y el resto de Grandvalira en Andorra. Orientado como el plano oficial, con el sur arriba y los pueblos abajo. Se puede mover y ampliar, filtrar pistas por color y tocar cada pista, remonte, restaurante, baño o parking para ver longitud, desnivel y altitud. Incluye un buscador con la lista de pistas, remontes y sitios para comer. Plano de pistas, piste map, ski map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Plan: mapa a pantalla completa; barra de filtros arriba, hoja de detalle abajo. Señalética de estación: condensada en mayúsculas, colores de pista reales. */
+:root{--bg:#f3f6fa;--panel:#ffffff;--ink:#14212e;--mute:#5b6b7c;--line:#d5dde6;--accent:#0b5cad;--verde:#1f9d55;--azul:#1f6fd6;--roja:#d92b2b;--negra:#15181c;--lift:#23272e;
+--disp:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;--body:"Barlow",system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1720;--panel:#18222e;--ink:#eaf1f8;--mute:#9db0c3;--line:#2c3a4a;--accent:#6db3ff;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1720;--panel:#18222e;--ink:#eaf1f8;--mute:#9db0c3;--line:#2c3a4a;--accent:#6db3ff;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.35 var(--body);display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--panel);border-bottom:1px solid var(--line);padding:8px 12px 0;display:flex;flex-direction:column;gap:6px;z-index:5}
+.top h1{font:700 21px/1 var(--disp);letter-spacing:.04em;text-transform:uppercase;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;gap:8px;align-items:center}
+.sel{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:6px 8px;font-weight:600;max-width:46%}
+.ibtn{border:1px solid var(--line);background:var(--bg);border-radius:8px;width:36px;height:34px;font-weight:700;flex:none}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:0 0 8px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:5px 11px 5px 8px;font-weight:600;font-size:13.5px;white-space:nowrap}
+.chip i{width:12px;height:12px;border-radius:50%;flex:none;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.chip[aria-pressed="false"]{opacity:.45;text-decoration:line-through}
+</style>
+<header class="top">
+  <div class="row">
+    <h1>Pistas Soldeu</h1>
+    <select class="sel" id="zona" aria-label="Ir a una zona">
+      <option value="soldeu">Soldeu + El Tarter</option><option value="canillo">Canillo</option><option value="encamp">Encamp</option><option value="grau">Grau Roig</option><option value="pas">Pas de la Casa</option><option value="todo">Todo Grandvalira</option>
+    </select>
+    <button class="ibtn" id="binfo" aria-label="Información y leyenda">i</button>
+  </div>
+  <div class="chips" id="chips">
+    <button class="chip" data-f="d0" aria-pressed="true"><i style="background:var(--verde)"></i>Verdes</button>
+    <button class="chip" data-f="d1" aria-pressed="true"><i style="background:var(--azul)"></i>Azules</button>
+    <button class="chip" data-f="d2" aria-pressed="true"><i style="background:var(--roja)"></i>Rojas</button>
+    <button class="chip" data-f="d3" aria-pressed="true"><i style="background:var(--negra)"></i>Negras</button>
+    <button class="chip" data-f="lift" aria-pressed="true"><i style="background:var(--lift)"></i>Remontes</button>
+    <button class="chip" data-f="f" aria-pressed="true"><i style="background:#e8590c"></i>Comer y beber</button>
+    <button class="chip" data-f="w" aria-pressed="true"><i style="background:#6741d9"></i>Baños</button>
+    <button class="chip" data-f="p" aria-pressed="true"><i style="background:#1864ab"></i>Parking</button>
+  </div>
+</header>
+
+<style>
+.mapwrap{position:relative;flex:1;min-height:0}
+#map{position:absolute;inset:0;background:#dbe8f7}
+.leaflet-container{font:inherit}
+.fab{position:absolute;right:10px;z-index:500;display:flex;flex-direction:column;gap:8px}
+.fab.t{top:10px}.fab.b{bottom:14px}
+.fab button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:9px 12px;font-weight:600;box-shadow:0 2px 8px rgba(10,30,60,.25)}
+.fab .pri{background:var(--accent);color:#fff;border-color:transparent}
+.lb{font:600 12.5px/1 var(--body);white-space:nowrap;display:inline-block;pointer-events:none;text-shadow:0 0 2px #fff,0 0 2px #fff,0 0 3px #fff,0 0 4px #fff,0 0 5px #fff}
+.ar{display:block;width:14px;height:14px;pointer-events:none}.ar svg{display:block;width:14px;height:14px;stroke:#fff;stroke-width:1.5;paint-order:stroke}
+.pn{font:600 11px/1.1 var(--body);color:#111;white-space:nowrap;transform:translate(-50%,16px);display:inline-block;pointer-events:none;text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff}
+.lc{font:700 11px/1 var(--body);color:#fff;background:#1b1e23;padding:3px 6px;border-radius:9px;white-space:nowrap;transform:translate(-50%,-50%);display:inline-block;box-shadow:0 0 0 1.5px #fff;pointer-events:none}
+.sg{font:700 15px/1 var(--disp);letter-spacing:.03em;color:#fff;background:#2f7fd8;padding:5px 9px;white-space:nowrap;transform:translate(-50%,-50%);display:inline-block;box-shadow:0 0 0 2px #fff,0 2px 6px rgba(10,30,60,.3);pointer-events:none}
+.sg b{text-transform:uppercase}
+.north{position:absolute;left:10px;top:10px;z-index:500;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:5px 8px;font:700 12px/1.1 var(--body);text-align:center;box-shadow:0 2px 8px rgba(10,30,60,.25)}
+.north span{display:block;font-size:15px;line-height:1}
+.zm{position:absolute;left:10px;bottom:14px;z-index:500;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:0 2px 8px rgba(10,30,60,.25)}
+.zm button{border:0;background:var(--panel);color:var(--ink);width:40px;height:40px;font:700 20px/1 var(--body)}.zm button+button{border-top:1px solid var(--line)}
+.pl{font:700 13px/1 var(--disp);letter-spacing:.05em;text-transform:uppercase;color:#111;white-space:nowrap;transform:translate(-50%,-50%);display:inline-block;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 5px #fff;pointer-events:none}
+.pl.v{font-size:17px}.pl small{display:block;font:600 10.5px/1.2 var(--body);letter-spacing:0;text-transform:none;text-align:center}
+.pk{font:600 11px/1.1 var(--body);color:#33485e;white-space:nowrap;transform:translate(-50%,-110%);display:inline-block;text-align:center;text-shadow:0 0 3px #fff,0 0 3px #fff;pointer-events:none}
+.pk::after{content:"";display:block;margin:2px auto 0;border:4px solid transparent;border-top:0;border-bottom:7px solid #33485e;width:0}
+.mk{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5);display:grid;place-items:center;color:#fff;font:700 10px/1 var(--body)}
+.mk svg{width:15px;height:15px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.mk.f{background:#e8590c}.mk.f.v{background:#b08968;width:20px;height:20px}.mk.f.v svg{width:11px;height:11px}.mk.w{background:#6741d9;width:22px;height:22px;font-size:9px}.mk.p{background:#1864ab;width:22px;height:22px;font-size:12px}
+.me{width:18px;height:18px;border-radius:50%;background:#0b84ff;border:3px solid #fff;box-shadow:0 0 0 2px rgba(11,132,255,.4),0 1px 5px rgba(0,0,0,.5)}
+</style>
+<div class="mapwrap">
+  <div id="map" role="application" aria-label="Mapa de pistas"></div>
+  <div class="north" aria-label="El norte queda abajo">N<span>↓</span></div>
+  <div class="zm"><button id="zin" aria-label="Acercar">+</button><button id="zout" aria-label="Alejar">−</button></div>
+  <div class="fab t"><button id="bbase" hidden>Satélite</button></div>
+  <div class="fab b"><button id="bgps" hidden>Dónde estoy</button><button class="pri" id="blist">Buscar y lista</button></div>
+</div>
+
+<style>
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:900;background:var(--panel);border-top:1px solid var(--line);border-radius:16px 16px 0 0;box-shadow:0 -6px 24px rgba(10,30,60,.28);padding:12px 16px 16px;max-height:72%;display:flex;flex-direction:column;gap:10px}
+.sheet[hidden]{display:none}
+.sh-h{display:flex;gap:10px;align-items:flex-start}
+.sh-h h2{font:700 24px/1.05 var(--disp);letter-spacing:.03em;text-transform:uppercase;margin:0;flex:1;text-wrap:balance}
+.x{border:0;background:var(--bg);border-radius:50%;width:32px;height:32px;font-size:18px;flex:none}
+.tag{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;color:var(--mute)}
+.tag b{color:#fff;padding:2px 8px;border-radius:4px;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stats div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.stats span{display:block;font-size:12px;color:var(--mute)}
+.stats strong{font:700 21px/1.1 var(--disp);font-variant-numeric:tabular-nums}
+.note{color:var(--mute);font-size:13.5px;margin:0}
+.tabs{display:flex;gap:6px}
+.tabs button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 4px;font-weight:600}
+.tabs button[aria-selected="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+#q{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:9px 10px;font-size:16px}
+.list{overflow-y:auto;display:flex;flex-direction:column;min-height:0;margin:0 -16px;padding:0 16px}
+.list h3{font:700 14px/1 var(--disp);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:12px 0 4px;position:sticky;top:0;background:var(--panel);padding:4px 0}
+.it{display:flex;gap:10px;align-items:center;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;padding:9px 0;width:100%}
+.it i{width:14px;height:14px;border-radius:50%;flex:none;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.it b{flex:1;font-weight:600;min-width:0}
+.it span{color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.leg{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:14px}
+.leg i{width:26px;height:5px;border-radius:3px}
+.info{overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.info a{color:var(--accent)}
+</style>
+<section class="sheet" id="detail" hidden aria-live="polite">
+  <div class="sh-h"><h2 id="d-name"></h2><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="tag" id="d-tag"></div>
+  <div class="stats" id="d-stats"></div>
+  <p class="note" id="d-note"></p>
+</section>
+<section class="sheet" id="lista" hidden>
+  <div class="sh-h"><h2>Buscar</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <input id="q" type="search" placeholder="Pista, remonte o restaurante" autocomplete="off">
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="pistas" aria-selected="true">Pistas</button>
+    <button role="tab" data-tab="remontes" aria-selected="false">Remontes</button>
+    <button role="tab" data-tab="comer" aria-selected="false">Comer</button>
+  </div>
+  <div class="list" id="rows"></div>
+</section>
+<section class="sheet" id="info" hidden>
+  <div class="sh-h"><h2>Leyenda e información</h2><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="info">
+    <div class="leg">
+      <i style="background:var(--verde)"></i><span>Pista verde, muy fácil</span>
+      <i style="background:var(--azul)"></i><span>Pista azul, fácil</span>
+      <i style="background:var(--roja)"></i><span>Pista roja, difícil</span>
+      <i style="background:var(--negra)"></i><span>Pista negra, muy difícil</span>
+      <i style="background:#23272e;height:3px"></i><span>Remonte. La etiqueta negra con su código (S8, T1…) marca la estación de abajo.</span>
+      <i style="background:none;height:auto;font-style:normal;font-weight:700;text-align:center">▸</i><span>Las flechas sobre cada pista señalan el sentido de bajada.</span>
+      <i style="background:#c2255c;height:10px;opacity:.6"></i><span>Snowpark</span>
+    </div>
+    <p class="note"><strong>Orientación:</strong> como el plano oficial, con el sur arriba. Soldeu y El Tarter quedan abajo, Canillo a la derecha y Grau Roig a la izquierda. Las líneas finas del fondo son curvas de nivel cada 25 m y el tono verdoso es bosque.</p>
+    <p class="note"><strong>Horario habitual de pistas:</strong> 9:00 a 17:00. El estado de apertura de cada pista y remonte cambia cada día y este mapa no lo muestra: consúltalo en <a href="https://www.grandvalira.com" target="_blank" rel="noopener">grandvalira.com</a> o en la app de la estación.</p>
+    <p class="note"><strong>Emergencias:</strong> 112. El teléfono directo de los pisters viene en el forfait y en la app de Grandvalira.</p>
+    <p class="note" id="gpsnote">Tu posición solo se usa en tu teléfono para pintar el punto azul; no se envía a ningún sitio.</p>
+    <p class="note">Longitudes y desniveles calculados sobre el modelo de terreno, con un margen de unos 20 m. Los nombres de bares y restaurantes vienen de OpenStreetMap y pueden estar incompletos; los marrones pequeños son los del pueblo.</p>
+    <p class="note">Pistas, remontes y servicios © colaboradores de OpenStreetMap (ODbL). Relieve a partir de Terrain Tiles (SRTM). Satélite: Esri World Imagery (Esri, Maxar, Earthstar Geographics).</p>
+  </div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="data.js"></script>
+<script>window.SAT="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";</script>
+<script>
+(function(){
+const D=window.MAPA, $=s=>document.querySelector(s);
+const COL=['#1f9d55','#1f6fd6','#d92b2b','#15181c'], DN=['Verde','Azul','Roja','Negra'];
+const ZONAS={soldeu:[[42.534,1.638],[42.572,1.678]],canillo:[[42.545,1.596],[42.570,1.640]],encamp:[[42.532,1.585],[42.552,1.668]],grau:[[42.520,1.672],[42.545,1.712]],pas:[[42.518,1.700],[42.548,1.740]],todo:D.bounds};
+const ORD=['Soldeu','El Tarter','Canillo','Encamp','Grau Roig','Pas de la Casa'];
+let st={base:'plano',f:{d0:1,d1:1,d2:1,d3:1,lift:1,f:1,w:1,p:1}};
+try{const s=JSON.parse(localStorage.getItem('soldeu-v2')||'null');if(s&&s.f){st.base=s.base||st.base;Object.assign(st.f,s.f)}}catch(e){}
+const hot=window.claude&&window.claude.hot; if(hot&&hot.data&&hot.data.f){st=hot.data}
+const save=()=>{try{localStorage.setItem('soldeu-v2',JSON.stringify(st))}catch(e){}};
+if(hot&&hot.snapshot)hot.snapshot(()=>st);
+
+const RR=Math.PI*6378137,CRS=L.extend({},L.CRS.EPSG3857,{transformation:new L.Transformation(-.5/RR,.5,.5/RR,.5)});
+const map=L.map('map',{crs:CRS,zoomControl:false,attributionControl:false,minZoom:12,maxZoom:20,maxBounds:L.latLngBounds(D.bounds).pad(.15),maxBoundsViscosity:.8,zoomSnap:.25,preferCanvas:true,renderer:L.canvas({tolerance:10,padding:.4})});
+const bases={plano:L.imageOverlay(window.PLANO||'plano.jpg',D.bounds)};
+if(window.SAT){const Sat=L.GridLayer.extend({createTile(c){const d=document.createElement('div'),i=document.createElement('img'),n=2**c.z;i.alt='';i.src=window.SAT.replace('{z}',c.z).replace('{x}',n-1-c.x).replace('{y}',n-1-c.y);i.style.cssText='width:100%;height:100%;display:block;transform:rotate(180deg)';d.appendChild(i);return d}});
+  bases.satelite=new Sat({noWrap:true,minZoom:12,maxZoom:20,maxNativeZoom:18});$('#bbase').hidden=false}
+if(!bases[st.base])st.base='plano';
+function setBase(b){st.base=b;Object.values(bases).forEach(x=>map.removeLayer(x));bases[b].addTo(map).bringToBack();$('#bbase').textContent=b==='plano'?'Satélite':'Plano';save()}
+map.fitBounds(ZONAS.soldeu);
+
+// --- pistas
+const gD=[0,1,2,3].map(()=>L.layerGroup()), gLift=L.layerGroup(), gPark=L.layerGroup(), gSel=L.layerGroup();
+const gPoi={f:L.layerGroup(),w:L.layerGroup(),p:L.layerGroup()};
+const gLbP=[0,1,2,3].map(()=>L.layerGroup()), gLbL=L.layerGroup(), gLbZ=L.layerGroup(), gLbK=L.layerGroup(), gLbV=L.layerGroup(), gLbS=L.layerGroup(), gLbN=L.layerGroup(), gArr=[0,1,2,3].map(()=>L.layerGroup()), gPn=L.layerGroup();
+const lines=[],casings=[];
+D.parks.forEach(p=>L.polygon(p.p,{stroke:false,fillColor:'#c2255c',fillOpacity:.35}).on('click',e=>{L.DomEvent.stop(e);show({name:p.n,tag:'Snowpark',col:'#c2255c',stats:[],note:''})}).addTo(gPark));
+D.segs.filter(s=>s.a).forEach(s=>L.polygon(s.p,{stroke:false,fillColor:COL[s.d],fillOpacity:s.d===0?.5:.2,interactive:s.g>=0}).on('click',e=>{L.DomEvent.stop(e);pickG(s.g)}).addTo(gD[s.d]));
+D.segs.filter(s=>!s.a).forEach(s=>{casings.push(L.polyline(s.p,{color:'#fff',opacity:.95,interactive:false,lineCap:'round',lineJoin:'round'}).addTo(gD[s.d]))});
+D.segs.filter(s=>!s.a).forEach(s=>{const l=L.polyline(s.p,{color:COL[s.d],lineCap:'round',lineJoin:'round'}).addTo(gD[s.d]);l.g=s.g;l.on('click',e=>{L.DomEvent.stop(e);if(s.g>=0)pickG(s.g);else{gSel.clearLayers();show({name:'Enlace sin nombre',tag:'Pista '+DN[s.d].toLowerCase(),col:COL[s.d],stats:[],note:'Tramo de conexión entre pistas.'})}});lines.push(l)});
+const liftA=[],liftB=[];
+D.lifts.forEach((f,i)=>{liftA.push(L.polyline(f.p,{color:'#fff',opacity:.9,interactive:false}).addTo(gLift));
+  const l=L.polyline(f.p,{color:'#23272e',lineCap:'butt'}).addTo(gLift);l.on('click',e=>{L.DomEvent.stop(e);pickL(i)});liftB.push(l);
+  L.circleMarker(f.p[0],{radius:f.r?10:4,color:'#fff',weight:1,fillColor:'#1b1e23',fillOpacity:f.r?0:1,opacity:f.r?0:1}).on('click',e=>{L.DomEvent.stop(e);pickL(i)}).addTo(gLift);
+  L.circleMarker(f.p[f.p.length-1],{radius:2.5,color:'#23272e',weight:1.5,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(gLift);
+  if(f.r)lab(f.p[0],'<span class="lc">'+esc(f.r)+'</span>').addTo(gLbL);
+  const a=f.p[0],b=f.p[f.p.length-1];let an=Math.atan2(b[0]-a[0],-(b[1]-a[1])*Math.cos(42.54*Math.PI/180))*180/Math.PI;if(an>90)an-=180;if(an<-90)an+=180;
+  if(f.len>250)lab([(a[0]+b[0])/2,(a[1]+b[1])/2],'<span class="lb" style="color:#23272e;transform:translate(-50%,-50%) rotate('+Math.round(an)+'deg)">'+esc((f.r?f.r+' ':'')+f.n)+'</span>').addTo(gLbN)});
+[['Soldeu',42.5792,1.6672],['El Tarter',42.5822,1.6500],['Canillo',42.5672,1.5975],['Encamp',42.5338,1.5835],['Grau Roig',42.5318,1.7030],['Pas de la Casa',42.5432,1.7345]].forEach(z=>lab([z[1],z[2]],'<span class="sg">Sector <b>'+z[0]+'</b></span>').addTo(gLbS));
+function lab(c,html){return L.marker(c,{icon:L.divIcon({className:'',html:html,iconSize:[0,0]}),interactive:false,keyboard:false})}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+const TXT=['#12803f','#1560c4','#cf2020','#15181c'];
+D.groups.forEach(g=>(g.l&&g.l.length?g.l:[[g.c[0],g.c[1],0]]).forEach(q=>lab([q[0],q[1]],'<span class="lb" style="color:'+TXT[g.d]+';transform:translate(-50%,-50%) rotate('+q[2]+'deg)">'+esc(g.n)+'</span>').addTo(gLbP[g.d])));
+D.segs.forEach(s=>{if(s.m)L.marker([s.m[0],s.m[1]],{icon:L.divIcon({className:'',html:'<span class="ar" style="transform:rotate('+s.m[2]+'deg)"><svg viewBox="0 0 14 14"><path d="M2 2 L13 7 L2 12 L5 7 Z" fill="'+COL[s.d]+'"/></svg></span>',iconSize:[14,14],iconAnchor:[7,7]}),interactive:false,keyboard:false}).addTo(gArr[s.d])});
+D.places.filter(p=>!['Sant Pere','Prats','Meritxell'].includes(p.n)).forEach(p=>{if(p.k==='v')lab(p.c,'<span class="pl v">'+esc(p.n)+'<small>'+p.e+' m</small></span>').addTo(gLbV);
+  else if(p.k==='z')lab(p.c,'<span class="pl">'+esc(p.n)+'<small>'+p.e+' m</small></span>').addTo(gLbZ);
+  else lab(p.c,'<span class="pk">'+esc(p.n)+'<br>'+p.e+' m</span>').addTo(gLbK)});
+const ICO={f:'<svg viewBox="0 0 24 24"><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 3c-2 1.5-3 4-3 7h3zM17 10v11"/></svg>',c:'<svg viewBox="0 0 24 24"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h2a2 2 0 0 1 0 4h-2M8 3v3M12 3v3"/></svg>'};
+D.pois.forEach((p,i)=>{const drink=p.k==='Bar'||p.k==='Cafetería';
+  const html=p.t==='f'?'<div class="mk f'+(p.m?'':' v')+'">'+(drink?ICO.c:ICO.f)+'</div>':p.t==='w'?'<div class="mk w">WC</div>':'<div class="mk p">P</div>';
+  const s=p.t==='f'&&p.m?26:p.t==='f'?20:22;
+  L.marker(p.c,{icon:L.divIcon({className:'',html:html,iconSize:[s,s],iconAnchor:[s/2,s/2]}),title:p.n,zIndexOffset:p.m?500:0}).on('click',()=>pickP(i)).addTo(gPoi[p.t]);
+  if(p.t==='f')lab(p.c,'<span class="pn">'+esc(p.n)+'</span>').addTo(gPn)});
+
+function restyle(){const z=map.getZoom(),w=z<13?1.2:z<14?1.8:z<15?2.4:z<16?3.2:z<17?4.5:z<18?6:8;
+  lines.forEach(l=>l.setStyle({weight:l.g<0?w*.7:w}));casings.forEach(l=>l.setStyle({weight:w+1.6}));
+  liftA.forEach(l=>l.setStyle({weight:w*.6+1.6}));liftB.forEach(l=>l.setStyle({weight:Math.max(w*.6,1.1)}))}
+function vis(){const z=map.getZoom(),on=(g,c)=>c?map.addLayer(g):map.removeLayer(g);
+  [0,1,2,3].forEach(d=>{on(gD[d],st.f['d'+d]);on(gLbP[d],st.f['d'+d]&&z>=14.75);on(gArr[d],st.f['d'+d]&&z>=15)});
+  on(gPark,z>=13);on(gLift,st.f.lift);on(gLbL,st.f.lift&&z>=13.5);on(gLbN,st.f.lift&&z>=16);on(gPn,st.f.f&&z>=16.25);
+  on(gPoi.f,st.f.f&&z>=13);on(gPoi.w,st.f.w&&z>=14);on(gPoi.p,st.f.p&&z>=13.5);
+  on(gLbV,z>=13.5);on(gLbS,z<15.5);on(gLbZ,z>=13.5);on(gLbK,z>=13.75);
+  document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',st.f[c.dataset.f]?'true':'false'))}
+gSel.addTo(map);map.on('zoomend',()=>{restyle();vis()});restyle();vis();setBase(st.base);
+
+// --- detalle
+const km=m=>m>=1000?(m/1000).toFixed(1).replace('.',',')+' km':m+' m';
+function closeAll(){['#detail','#lista','#info'].forEach(s=>$(s).hidden=true)}
+function show(o){closeAll();$('#d-name').textContent=o.name;$('#d-tag').innerHTML='<b style="background:'+o.col+''+'">'+esc(o.tag)+'</b>'+(o.sub?esc(o.sub):'');
+  $('#d-stats').innerHTML=o.stats.map(s=>'<div><span>'+s[0]+'</span><strong>'+s[1]+'</strong></div>').join('');$('#d-stats').hidden=!o.stats.length;
+  $('#d-note').textContent=o.note||'';$('#d-note').hidden=!o.note;$('#detail').hidden=false}
+function hi(ls){gSel.clearLayers();ls.forEach(p=>L.polyline(p,{color:'#ffe600',weight:13,opacity:.75,interactive:false,lineCap:'round'}).addTo(gSel));gSel.eachLayer(l=>l.bringToBack());bases[st.base].bringToBack()}
+function pickG(i,fly){const g=D.groups[i],ss=D.segs.filter(s=>s.g===i);hi(ss.filter(s=>!s.a).map(s=>s.p));
+  if(fly){if(!st.f['d'+g.d]){st.f['d'+g.d]=1;save()}const b=L.latLngBounds(ss.flatMap(s=>s.p));map.fitBounds(b.pad(.35),{maxZoom:17,paddingBottomRight:[0,170]})}
+  show({name:g.n,tag:'Pista '+DN[g.d].toLowerCase(),sub:'Zona '+g.s,col:COL[g.d],stats:[['Longitud',g.len?km(g.len):'—'],['Desnivel',(g.hi-g.lo)+' m'],['Altitud',g.hi+' → '+g.lo]],note:''})}
+function pickL(i,fly){const f=D.lifts[i];hi([f.p]);if(fly){if(!st.f.lift){st.f.lift=1;save()}map.fitBounds(L.latLngBounds(f.p).pad(.4),{maxZoom:16,paddingBottomRight:[0,170]})}
+  show({name:(f.r?f.r+' · ':'')+f.n,tag:f.k+(f.o?' de '+f.o+' plazas':''),sub:'Zona '+f.s,col:'#23272e',stats:[['Longitud',km(f.len)],['Desnivel',(f.hi-f.lo)+' m'],['Altitud',f.lo+' → '+f.hi]],note:''})}
+function pickP(i,fly){const p=D.pois[i];gSel.clearLayers();L.circleMarker(p.c,{radius:20,color:'#ffe600',weight:5,fill:false,interactive:false}).addTo(gSel);
+  if(fly){if(!st.f[p.t]){st.f[p.t]=1;save()}map.setView(p.c,Math.max(map.getZoom(),16))}
+  show({name:p.n,tag:p.k,sub:'Zona '+p.s,col:p.t==='f'?'#e8590c':p.t==='w'?'#6741d9':'#1864ab',stats:[['Altitud',p.e+' m']],note:p.t==='f'?((p.x?'Cocina: '+p.x+'. ':'')+(p.m?'En pistas.':'En el pueblo, a pie de pistas.')+' Horario y apertura según el día.'):''})}
+map.on('click',()=>{if(!$('#detail').hidden){$('#detail').hidden=true;gSel.clearLayers()}});
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{closeAll();gSel.clearLayers()});
+
+// --- controles
+$('#chips').onclick=e=>{const c=e.target.closest('.chip');if(!c)return;st.f[c.dataset.f]=st.f[c.dataset.f]?0:1;vis();save()};
+$('#zona').onchange=e=>map.flyToBounds(ZONAS[e.target.value],{duration:.6});
+$('#bbase').onclick=()=>setBase(st.base==='plano'?'satelite':'plano');
+$('#zin').onclick=()=>map.zoomIn(1);$('#zout').onclick=()=>map.zoomOut(1);
+$('#binfo').onclick=()=>{closeAll();$('#info').hidden=false};
+let tab='pistas';
+function rows(){const q=$('#q').value.trim().toLowerCase(),nrm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),qq=nrm(q);let items=[];
+  if(tab==='pistas'||q)items=items.concat(D.groups.map((g,i)=>({s:g.s,n:g.n,c:COL[g.d],m:DN[g.d]+' · '+(g.len?km(g.len):'')+' · ↓'+(g.hi-g.lo)+' m',go:()=>pickG(i,1),o:g.d})));
+  if(tab==='remontes'||q)items=items.concat(D.lifts.map((f,i)=>({s:f.s,n:(f.r?f.r+' · ':'')+f.n,c:'#23272e',m:f.k+' · ↑'+(f.hi-f.lo)+' m',go:()=>pickL(i,1),o:5})));
+  if(tab==='comer'||q)items=items.concat(D.pois.map((p,i)=>({p:p,i:i})).filter(x=>x.p.t==='f').map(x=>({s:x.p.s,n:x.p.n,c:x.p.m?'#e8590c':'#b08968',m:x.p.k+' · '+x.p.e+' m',go:()=>pickP(x.i,1),o:x.p.m?6:7})));
+  if(q)items=items.filter(x=>nrm(x.n).includes(qq));
+  items.sort((a,b)=>ORD.indexOf(a.s)-ORD.indexOf(b.s)||a.o-b.o||a.n.localeCompare(b.n,'es'));
+  const el=$('#rows');el.innerHTML='';let last='';
+  items.forEach(x=>{if(x.s!==last){last=x.s;const h=document.createElement('h3');h.textContent=x.s;el.appendChild(h)}
+    const b=document.createElement('button');b.className='it';b.innerHTML='<i style="background:'+x.c+'"></i><b>'+esc(x.n)+'</b><span>'+esc(x.m)+'</span>';b.onclick=x.go;el.appendChild(b)});
+  if(!items.length)el.innerHTML='<p class="note" style="padding:14px 0">Nada con ese nombre. Prueba con menos letras.</p>'}
+$('#blist').onclick=()=>{closeAll();$('#lista').hidden=false;rows()};
+$('#q').oninput=rows;
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===b?'true':'false'));rows()});
+addEventListener('claude:export',e=>e.detail.setRows('#rows',D.groups.map(g=>({Tipo:'Pista '+DN[g.d],Nombre:g.n,Zona:g.s,Longitud:g.len+' m',Desnivel:(g.hi-g.lo)+' m'})).concat(D.lifts.map(f=>({Tipo:f.k,Nombre:f.n,Zona:f.s,Longitud:f.len+' m',Desnivel:(f.hi-f.lo)+' m'})),D.pois.filter(p=>p.t==='f').map(p=>({Tipo:p.k,Nombre:p.n,Zona:p.s,Longitud:'',Desnivel:''})))));
+
+// --- GPS: solo donde el navegador lo permite (no dentro de Claude)
+let geoOK=false;try{geoOK=!!navigator.geolocation&&true}catch(e){}
+if(geoOK){$('#bgps').hidden=false;let me,acc,wid,follow=false;
+  $('#bgps').onclick=()=>{follow=true;if(me)map.setView(me.getLatLng(),Math.max(map.getZoom(),16));if(wid)return;
+    wid=navigator.geolocation.watchPosition(p=>{const c=[p.coords.latitude,p.coords.longitude];
+      if(!me){acc=L.circle(c,{radius:p.coords.accuracy,color:'#0b84ff',weight:1,fillOpacity:.12,interactive:false}).addTo(map);me=L.marker(c,{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[18,18],iconAnchor:[9,9]}),zIndexOffset:2000,interactive:false}).addTo(map)}
+      me.setLatLng(c);acc.setLatLng(c).setRadius(p.coords.accuracy);
+      if(follow){follow=false;if(L.latLngBounds(D.bounds).contains(c))map.setView(c,Math.max(map.getZoom(),16));else $('#bgps').textContent='Estás fuera del mapa'}},
+     ()=>{$('#bgps').textContent='Sin permiso de ubicación';wid=null},{enableHighAccuracy:true,maximumAge:5000})}}
+})();
+</script>
+</body>
+</html>
